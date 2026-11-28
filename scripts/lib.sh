@@ -1,5 +1,5 @@
 #!/bin/bash
-# shared helpers; build.sh sources this first
+# shared helpers; build.sh sources this. one home for every non-phase function.
 
 info() { printf '==> %s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
@@ -22,4 +22,16 @@ merge_metadata() {
     cat "${srcs[@]}" > "$tmp"
     tac "$tmp" | awk -F'|' '!x[$1]++' | tac > "$port"
     rm -f "$tmp"
+}
+
+# point the CURRENT_* path vars at one firmware node dir under firmwares/
+load_firmware_env() {
+    local m="$1"
+    CURRENT_MODE="$m"
+    NODE_DIR="$WORK_DIR/firmwares/$m"
+    FIRMWARE="$NODE_DIR/downloads/firmware.zip"
+    UNPACKED="$NODE_DIR/unpacked"
+    ROOTFS="$NODE_DIR/rootfs"
+    EXTRACTED="$NODE_DIR/extracted"
+    METADATA="$NODE_DIR/metadata"
 }

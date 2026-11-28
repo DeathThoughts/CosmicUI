@@ -1,20 +1,19 @@
-#!/bin/bash
-TARGET_PATH="/vendor/lib64/libAImode_wrapper.camera.samsung.so"
-CONFIG_VENDOR="$PORT_ROOTFS/vendor/etc/public.libraries.txt"
-PORT_TARGET_DIR="$PORT_ROOTFS$TARGET_PATH"
-STOCK_TARGET_DIR="$SOURCE_ROOTFS$TARGET_PATH"
+# copy the donor camera lib back into the stock vendor + whitelist it
+LIB="/vendor/lib64/libAImode_wrapper.camera.samsung.so"
+SRC="$SOURCE_ROOTFS$LIB"
+DST="$PORT_ROOTFS$LIB"
+CFG="$PORT_ROOTFS/vendor/etc/public.libraries.txt"
 
-if [ -f "$STOCK_TARGET_DIR" ]; then
-    if [ -f "$PORT_TARGET_DIR" ]; then
-        echo "Removing donor mapping files."
-        sudo rm -rf "$PORT_TARGET_DIR"
-    fi
-    echo "Copying target mapping files."
-    sudo cp -a "$STOCK_TARGET_DIR" "$PORT_TARGET_DIR"
-    if [ -f "$CONFIG_VENDOR" ]; then
-        echo "libAImode_wrapper.camera.samsung.so" | sudo tee -a "$CONFIG_VENDOR" > /dev/null
-        echo "done!!!!!!!!"
+[ -f "$SRC" ] || { warn "camera-lib-fix: no donor $LIB"; return 0; }
+
+info "camera-lib-fix: copying $LIB from donor"
+sudo rm -f "$DST"; sudo cp -a "$SRC" "$DST"
+
+if [ -f "$CFG" ]; then
+    if ! sudo grep -qxF "$(basename "$LIB")" "$CFG"; then
+        echo "$(basename "$LIB")" | sudo tee -a "$CFG" > /dev/null
+        info "camera-lib-fix: whitelisted in public.libraries.txt"
     fi
 else
-    echo "Target mapping directory not found"
+    warn "camera-lib-fix: $CFG missing, lib may be blocked by the linker"
 fi

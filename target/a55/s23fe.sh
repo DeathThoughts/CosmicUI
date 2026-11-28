@@ -1,3 +1,4 @@
+# donor base + the mod list for this port
 MODEL="SM-S711B"
 REGION="EUX"
 VERSION=""
