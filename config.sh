@@ -1,8 +1,6 @@
 #!/bin/bash
-# Global config. Sourced by build.sh — don't run it directly.
-# load_firmware_env() points the path vars at one firmware set; call it for
-# the donor and again for the target before their download/unpack phases.
-
+# global config; build.sh sources it. load_firmware_env <name> points the
+# CURRENT_* path vars at one firmware set (call it for donor, then target).
 ROM_NAME="CosmicUI"
 ROM_VERSION="1.2"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,22 +11,16 @@ PORT="$WORK_DIR/port"
 PORT_ROOTFS="$PORT/rootfs"
 PORT_METADATA="$PORT/metadata"
 
-# default is none; the base config (target/<target>/<base>.sh) fills this in.
 MODS=()
 
-# point the firmware path vars at a given firmware set.
-#   $1 = the dir name under workspace/firmwares (e.g. "s23fe")
-# sets CURRENT_MODE, NODE_DIR, FIRMWARE, UNPACKED, ROOTFS, EXTRACTED, METADATA.
+# point CURRENT_* path vars at the firmware set in $1 (a dir under firmwares)
 load_firmware_env() {
-    local mode="$1"
-    CURRENT_MODE="$mode"
-    NODE_DIR="$WORK_DIR/firmwares/$mode"
+    local m="$1"
+    CURRENT_MODE="$m"
+    NODE_DIR="$WORK_DIR/firmwares/$m"
     FIRMWARE="$NODE_DIR/downloads/firmware.zip"
     UNPACKED="$NODE_DIR/unpacked"
     ROOTFS="$NODE_DIR/rootfs"
     EXTRACTED="$NODE_DIR/extracted"
     METADATA="$NODE_DIR/metadata"
 }
-
-# SOURCE_* / TARGET_* paths are built by build.sh from the <base> and
-# <target> args; load_firmware_env() only handles the "current" set.

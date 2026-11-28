@@ -1,31 +1,25 @@
 #!/bin/bash
-# download_fw() — grab the firmware zip for CURRENT_MODE via samloader.
-# MODEL/REGION/VERSION come from the sourced config; VERSION empty = latest.
+# fetch CURRENT_MODE firmware with samloader; empty VERSION means latest
 download_fw() {
-    info "Getting $CURRENT_MODE firmware ($MODEL, CSC $REGION)"
+    info "getting $CURRENT_MODE ($MODEL, CSC $REGION)"
     mkdir -p "$NODE_DIR/downloads"
-
-    # already got it? skip.
     if [ -f "$FIRMWARE" ]; then
-        info "already have $FIRMWARE"
+        info "have $FIRMWARE"
         return 0
     fi
 
+    local ver
     if [ -n "$VERSION" ]; then
-        VERSION_TO_DOWNLOAD="$VERSION"
-        info "pinned to $VERSION"
+        ver="$VERSION"
     else
-        info "no pin, checking latest..."
-        VERSION_TO_DOWNLOAD="$(samloader check-update -m "$MODEL" -r "$REGION" | tail -n1 | tr -d '\r')" \
-            || die "could not resolve latest version for $MODEL/$REGION"
-        [ -n "$VERSION_TO_DOWNLOAD" ] || die "samloader came back empty for $MODEL/$REGION"
-        info "latest is $VERSION_TO_DOWNLOAD"
+        info "no pin, checking latest"
+        ver="$(samloader check-update -m "$MODEL" -r "$REGION" | tail -n1 | tr -d '\r')" \
+            || die "could not resolve latest for $MODEL/$REGION"
+        [ -n "$ver" ] || die "empty version for $MODEL/$REGION"
     fi
 
-    info "downloading (can take a bit)..."
-    samloader download -m "$MODEL" -r "$REGION" -v "$VERSION_TO_DOWNLOAD" -o "$FIRMWARE" \
-        || die "samloader download failed for $MODEL/$REGION ($VERSION_TO_DOWNLOAD)"
-    [ -s "$FIRMWARE" ] || { rm -f "$FIRMWARE"; die "$FIRMWARE is missing or empty"; }
-
-    info "got $FIRMWARE"
+    info "downloading $ver"
+    samloader download -m "$MODEL" -r "$REGION" -v "$ver" -o "$FIRMWARE" \
+        || die "download failed ($MODEL/$REGION, $ver)"
+    [ -s "$FIRMWARE" ] || { rm -f "$FIRMWARE"; die "$FIRMWARE missing or empty"; }
 }
