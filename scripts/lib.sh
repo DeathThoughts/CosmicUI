@@ -1,26 +1,24 @@
 #!/bin/bash
-# Shared helpers for CosmicUI scripts. Sourced by build.sh and the phase
-# scripts; not meant to be executed directly.
+# Shared helpers. build.sh sources this first; not something you run on its own.
 
 info() { printf '==> %s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
-# Fail fast if any required tool is missing.
+# bail out if any of these tools are missing
 require_cmds() {
     local missing=() cmd
     for cmd in "$@"; do
         command -v "$cmd" >/dev/null 2>&1 || missing+=("$cmd")
     done
     if [ "${#missing[@]}" -gt 0 ]; then
-        die "Missing required tools: ${missing[*]} (see docs/porting.md#dependencies)"
+        die "missing tools: ${missing[*]} (see docs/porting.md#dependencies)"
     fi
 }
 
-# Merge one or more metadata override files into a port unified_config file.
-# Lines later in the list win on duplicate paths (port lines come first,
-# override lines are appended, then duplicates are dropped keeping the last
-# occurrence). Creates the port file if it does not exist.
+# merge metadata override files into a port unified_config file.
+# later entries win on duplicate paths (port lines first, overrides appended,
+# dupes keep the last one). creates the port file if it's missing.
 merge_metadata() {
     local port_cfg="$1"; shift
     local sources=("$port_cfg") f

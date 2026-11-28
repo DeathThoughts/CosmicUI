@@ -70,7 +70,8 @@ In the **base config** you created in step 5 (`target/<device>/<base>.sh`), defi
 ```bash
 MODS=("vendor-replacement" "selinux-mappings" "vbmeta-patch" "vintf" "vndk"
       "camera-fix" "a55/camera-lib-fix" "product-overlays" "a55/unify-vendor"
-      "chrome-64" "32bit-to-64bit" "rom-branding" "floating-features" "adblock-hosts")
+      "camera-secure-heap" "chrome-64" "32bit-to-64bit" "rom-branding"
+      "floating-features" "adblock-hosts")
 ```
 
 (See **[Writing Mods](modding.md)** for how each mod is applied and how to add your own.)

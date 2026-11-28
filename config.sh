@@ -1,7 +1,7 @@
 #!/bin/bash
-# Global CosmicUI configuration. Sourced by build.sh — do not run directly.
-# Per-firmware paths are resolved by load_firmware_env() below; call it once
-# per firmware set (donor and target) before the download/unpack phases.
+# Global config. Sourced by build.sh — don't run it directly.
+# load_firmware_env() points the path vars at one firmware set; call it for
+# the donor and again for the target before their download/unpack phases.
 
 ROM_NAME="CosmicUI"
 ROM_VERSION="1.2"
@@ -13,12 +13,12 @@ PORT="$WORK_DIR/port"
 PORT_ROOTFS="$PORT/rootfs"
 PORT_METADATA="$PORT/metadata"
 
-# Default empty; the base config (target/<target>/<base>.sh) fills this in.
+# default is none; the base config (target/<target>/<base>.sh) fills this in.
 MODS=()
 
-# Point the firmware path variables at the given firmware set.
-#   $1 = firmware dir name under workspace/firmwares (e.g. "s23fe")
-# Sets: CURRENT_MODE, NODE_DIR, FIRMWARE, UNPACKED, ROOTFS, EXTRACTED, METADATA.
+# point the firmware path vars at a given firmware set.
+#   $1 = the dir name under workspace/firmwares (e.g. "s23fe")
+# sets CURRENT_MODE, NODE_DIR, FIRMWARE, UNPACKED, ROOTFS, EXTRACTED, METADATA.
 load_firmware_env() {
     local mode="$1"
     CURRENT_MODE="$mode"
@@ -30,6 +30,5 @@ load_firmware_env() {
     METADATA="$NODE_DIR/metadata"
 }
 
-# SOURCE_UNPACKED / SOURCE_ROOTFS / SOURCE_METADATA and
-# TARGET_UNPACKED / TARGET_ROOTFS / TARGET_METADATA are derived from the
-# <base> and <target> arguments and are assigned by build.sh.
+# SOURCE_* / TARGET_* paths are built by build.sh from the <base> and
+# <target> args; load_firmware_env() only handles the "current" set.
