@@ -5,10 +5,10 @@ repack_img() {
     sudo rm -rf "$OUTPUT"; mkdir -p "$OUTPUT/super"
 
     local parts
-    mapfile -t parts < <(find "$PORT_ROOTFS" -mindepth 1 -maxdepth 1 -type d -exec basename -- {} \; | sort)
+    mapfile -t parts < <(find "$PORT_ROOTFS" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
     [ ${#parts[@]} -gt 0 ] || die "no partitions in $PORT_ROOTFS"
 
-    local part src img cfg rel uid gid mode ctx caps path
+    local part src img cfg
     for part in "${parts[@]}"; do
         src="$PORT_ROOTFS/$part"
         img="$OUTPUT/super/$part.img"
@@ -16,21 +16,29 @@ repack_img() {
         [ -f "$cfg" ] || die "no metadata for '$part'"
 
         info "attrs [$part]"
-        while IFS='|' read -r rel uid gid mode ctx caps; do
-            [ -n "$rel" ] || continue
-            path="$src"
-            [ "$rel" != "/" ] && path="$src$rel"
-            if [ -e "$path" ] || [ -L "$path" ]; then
-                sudo chown -h "$uid:$gid" "$path"
-                sudo chmod -h "$mode" "$path" 2>/dev/null || true
-                [ -L "$path" ] && sudo chmod -f "$mode" "$path" 2>/dev/null || true
-                sudo setfattr -hn security.selinux -v "${ctx}\0" "$path" 2>/dev/null || true
-                if [ "$caps" != "0x0" ] && [ "$caps" != "0x00000000" ]; then
-                    printf '%s' "${caps#0x}" | xxd -r -p \
-                        | sudo setfattr -hn security.capability -v - "$path" || warn "caps: $path"
-                fi
-            fi
-        done < "$cfg"
+        # one privileged process owns the whole pass (like extraction):
+        # chown/chmod/setfattr run as root inside, no PAM check per line
+        sudo bash -c '
+while IFS="|" read -r rel uid gid mode ctx caps; do
+    [ -n "$rel" ] || continue
+    path="$1$rel"
+    [ -e "$path" ] || [ -L "$path" ] || continue
+    chown -h "$uid:$gid" "$path" || echo "WARNING: chown: $path" >&2
+    chmod -h "$mode" "$path" 2>/dev/null || true
+    # xattrs cannot live on the link itself: setfattr follows to the
+    # target, whose own line writes its label - skip links
+    [ -L "$path" ] && continue
+    [ -n "$ctx" ] && setfattr -n security.selinux -v "$ctx" "$path" 2>/dev/null
+    if [ "$caps" != "0x0" ]; then
+        # 16-byte blob must land byte-exact: argv cannot carry NULs and
+        # setfattr has no stdin mode. cold path, stock data has none.
+        command -v python3 >/dev/null || { echo "ERROR: python3 needed for file capabilities" >&2; exit 1; }
+        python3 -c "import os, sys
+os.setxattr(sys.argv[1], \"security.capability\", bytes.fromhex(sys.argv[2][2:]), follow_symlinks=False)" \
+            "$path" "$caps" || echo "WARNING: caps: $path" >&2
+    fi
+done < "$2"
+' _ "$PORT_ROOTFS" "$cfg"
 
         info "erofs [$part]"
         rm -f "$img"

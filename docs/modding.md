@@ -34,9 +34,16 @@ Conventions: use sudo for anything under PORT_ROOTFS (it's root-owned),
 plain redirects are fine in PORT_METADATA; guard your inputs and make a
 missing optional file a warn + return 0, not a crash; end with a status line.
 
-unified_config format — one line per file, partition-relative:
+unified_config format — one line per file, relative to the firmware node's
+rootfs/ dir. The partition dir is part of the path, so a cfg path is the
+same spelling as the on-disk path:
 
-    <path>|uid|gid|mode|selinux ctx|caps(hex, or 0x0)
+    <rootfs-rel-path>|uid|gid|mode|selinux|caps
+    /system/system/etc/vintf/manifest.xml|0|0|644|u:object_r:system_file:s0|0x0
+
+uid/gid are numbers, never names. selinux is the label text as-is
+(e.g. u:object_r:system_file:s0), empty means "leave it alone"; caps is
+0x + hex of the 16-byte kernel_cap_t, or 0x0 for none.
 
 The partition is the file suffix (unified_config-vendor feeds vendor.img).
 repack applies these before mkfs.erofs, so anything you add needs an entry

@@ -5,7 +5,7 @@ For writing mods see modding.md.
 
 Dependencies (build.sh checks them all up front and fails fast):
 samloader, curl, lz4, unzip, tar, simg2img, lpunpack, fsck.erofs,
-mkfs.erofs, getfattr, setfattr, xxd, awk, tac.
+mkfs.erofs, getfattr, setfattr, find, awk, tac, sed, sudo.
 
 Steps:
 

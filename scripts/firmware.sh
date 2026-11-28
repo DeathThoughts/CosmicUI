@@ -63,23 +63,30 @@ unpack_fw() {
 
 # split super.img into partition images + dump unified_config-<part> per part
 unpack_img() {
-    if [ -d "$ROOTFS" ] && [ -n "$(ls -A "$ROOTFS" 2>/dev/null)" ]; then
-        info "have $ROOTFS"
+    local imgs img fails=0 names name
+    if [ ! -d "$ROOTFS" ] || [ -z "$(ls -A "$ROOTFS" 2>/dev/null)" ]; then
+        ensure_extracted
+        mapfile -t imgs < <(find "$EXTRACTED" -maxdepth 1 -type f -name '*.img' | sort)
+        [ ${#imgs[@]} -gt 0 ] || die "no .img in $EXTRACTED"
+        mkdir -p "$ROOTFS" "$METADATA"
+        for img in "${imgs[@]}"; do
+            unpack_one "$img" || fails=$((fails + 1))
+        done
+        [ "$fails" -eq 0 ] || die "$fails partition(s) failed"
         return 0
     fi
 
-    ensure_extracted
-
-    local imgs img fails=0
-    mapfile -t imgs < <(find "$EXTRACTED" -maxdepth 1 -type f -name '*.img' | sort)
-    [ ${#imgs[@]} -gt 0 ] || die "no .img in $EXTRACTED"
-    mkdir -p "$ROOTFS" "$METADATA"
-
-    for img in "${imgs[@]}"; do
-        unpack_one "$img" || fails=$((fails + 1))
+    # tree is cached; metadata is a derivative of it, so re-record any
+    # part whose config went missing instead of re-extracting everything
+    mkdir -p "$METADATA"
+    mapfile -t names < <(find "$ROOTFS" -mindepth 1 -maxdepth 1 -type d -printf '%f\n')
+    for name in "${names[@]}"; do
+        [ -s "$METADATA/unified_config-$name" ] || {
+            info "re-recording $name"
+            record_attrs "$ROOTFS/$name" "$METADATA/unified_config-$name"
+        }
     done
-
-    [ "$fails" -eq 0 ] || die "$fails partition(s) failed"
+    info "have $ROOTFS"
 }
 
 # make sure $EXTRACTED holds the raw partition images, splitting super.img if needed
@@ -127,22 +134,39 @@ unpack_one() {
     return 0
 }
 
-# dump path|uid|gid|mode|selinux|cap for every file under $1 into $2
+# dump rel|uid|gid|mode|selinux|cap for every entry under $1 into $2.
+# rel is relative to the node's rootfs dir ($1's parent, partition dir
+# included), so a cfg path IS the on-disk path under rootfs/ - one spelling.
+# uid/gid are numbers (%U/%G), never names: %u resolves against the *build
+# host's* passwd db, so uid 2000 would come out as whatever local user
+# owns it. labels stay readable text (the tag itself); caps stay hex
+# because a capability really is a 16-byte binary blob.
 record_attrs() {
-    local out="$1" cfg="$2" flist p uid gid mode cap ctx rel
-    flist="$(mktemp)"
-    # -printf uses lstat, so symlinks report their own link mode
-    # (matches repack's chown -h / chmod -f).
-    sudo find "$out" -printf '%p|%u|%g|%m\n' > "$flist"
-    while IFS='|' read -r p uid gid mode; do
-        cap="$(sudo getfattr -n security.capability --only-values -h --absolute-names "$p" 2>/dev/null | od -An -v -tx1 | tr -d ' \n')"
-        if [ -z "$cap" ]; then cap="0x0"; else cap="0x$cap"; fi
-        ctx="$(sudo getfattr -n security.selinux --only-values -h --absolute-names "$p" 2>/dev/null | tr -d '\0')"
-        [ -n "$ctx" ] || ctx="u:object_r:unlabeled:s0"
-        rel="${p#"$out"}"; [ -n "$rel" ] || rel="/"
-        printf '%s|%s|%s|%s|%s|%s\n' "$rel" "$uid" "$gid" "$mode" "$ctx" "$cap" >> "$cfg"
-    done < "$flist"
-    rm -f "$flist"
+    local out="$1" cfg="$2" pfx num sel cap
+    pfx="${out%/*}"
+    num="$(mktemp)"; sel="$(mktemp)"; cap="$(mktemp)"
+    # the tree is root-owned, so three root calls (the ticket is cached
+    # after the first); awk stays a user process. -printf is lstat, so
+    # symlinks report their own link mode (matches repack's lchown).
+    sudo find "$out" -printf '%p|%U|%G|%m\n' > "$num"
+    # one recursive dump per xattr; text mode prints the label quoted,
+    # caps in hex. each file holds only its own attribute, so awk joins.
+    sudo getfattr -R -n security.selinux   -h --absolute-names "$out" > "$sel" 2>/dev/null
+    sudo getfattr -R -n security.capability -e hex -h --absolute-names "$out" > "$cap" 2>/dev/null
+    awk -v PFX="$pfx" '
+      /^# file: /               { cur = substr($0, 9); next }
+      /^security\.selinux="/    { v = substr($0, index($0, "=") + 2); sub(/"$/, "", v); sel[cur] = v; next }
+      /^security\.capability=/  { cap[cur] = substr($0, index($0, "=") + 1); next }
+      !index($0, "|") { next }   # blank lines between getfattr blocks
+      {
+        split($0, a, "|"); p = a[1]
+        c = (p in sel) ? sel[p] : ""
+        k = (p in cap) ? cap[p] : "0x0"
+        rel = (substr(p, 1, length(PFX)) == PFX) ? substr(p, length(PFX) + 1) : p
+        printf "%s|%s|%s|%s|%s|%s\n", rel, a[2], a[3], a[4], c, k
+      }
+    ' "$sel" "$cap" "$num" > "$cfg"
+    rm -f "$num" "$sel" "$cap"
 }
 
 # run the whole prep for the current firmware set

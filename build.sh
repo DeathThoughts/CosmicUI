@@ -21,7 +21,7 @@ source ./scripts/repack_img.sh
 
 # fail fast on missing tools, before any work
 require_cmds samloader curl lz4 unzip tar simg2img lpunpack fsck.erofs mkfs.erofs \
-    getfattr setfattr find awk tac sed sudo xxd
+    getfattr setfattr find awk tac sed sudo
 
 # stable role paths the mods read (donor = $SOURCE, target = $TARGET)
 SOURCE_UNPACKED="$WORK_DIR/firmwares/$SOURCE/unpacked"

@@ -3,8 +3,7 @@
 # stock one, and sync the metadata so the repack step applies the right
 # labels. (The mapping lives inside the system partition at /system/etc.)
 
-MAPPING_FS="/system/system/etc/selinux/mapping"   # path inside the rootfs tree
-META_PREFIX="/system/etc/selinux/mapping"          # path prefix used in unified_config
+MAPPING_FS="/system/system/etc/selinux/mapping"   # on-disk == cfg path
 
 STOCK_MAPPING="$TARGET_ROOTFS$MAPPING_FS"
 PORT_MAPPING="$PORT_ROOTFS$MAPPING_FS"
@@ -27,12 +26,12 @@ sudo cp -a "$STOCK_MAPPING" "$PORT_MAPPING"
 if [ -f "$STOCK_CFG" ] && [ -f "$PORT_CFG" ]; then
     # Drop the donor's mapping entries, then add the target's (last wins).
     TMP_STRIPPED="$(mktemp)"
-    grep -v -E "^${META_PREFIX}(/|\\||$)" "$PORT_CFG" > "$TMP_STRIPPED" || true
+    grep -v -E "^${MAPPING_FS}(/|\\||$)" "$PORT_CFG" > "$TMP_STRIPPED" || true
     cat "$TMP_STRIPPED" > "$PORT_CFG"
     rm -f "$TMP_STRIPPED"
 
     TMP_STOCK_LINES="$(mktemp)"
-    grep -E "^${META_PREFIX}(/|\\||$)" "$STOCK_CFG" > "$TMP_STOCK_LINES" || true
+    grep -E "^${MAPPING_FS}(/|\\||$)" "$STOCK_CFG" > "$TMP_STOCK_LINES" || true
 
     if [ -s "$TMP_STOCK_LINES" ]; then
         merge_metadata "$PORT_CFG" "$TMP_STOCK_LINES"
