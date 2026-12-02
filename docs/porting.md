@@ -5,7 +5,7 @@ For writing patches see patching.md.
 
 Dependencies (build.sh checks them all up front and fails fast):
 samloader, curl, lz4, unzip, tar, simg2img, lpunpack, fsck.erofs,
-mkfs.erofs, getfattr, setfattr, find, awk, tac, sed, sudo.
+mkfs.erofs, getfattr, setfattr, find, awk, tac, sed, sudo, xxd.
 
 Steps:
 

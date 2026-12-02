@@ -1,10 +1,11 @@
 #!/bin/bash
 # apply recorded attrs, repack each partition as erofs into $OUTPUT/super
+
 repack_img() {
     case "$OUTPUT" in "$WORK_DIR"/output) ;; *) die "unexpected OUTPUT: $OUTPUT" ;; esac
     sudo rm -rf "$OUTPUT"; mkdir -p "$OUTPUT/super"
 
-    local parts
+    local -a parts
     mapfile -t parts < <(find "$PORT_ROOTFS" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
     [ ${#parts[@]} -gt 0 ] || die "no partitions in $PORT_ROOTFS"
 
@@ -16,26 +17,7 @@ repack_img() {
         [ -f "$cfg" ] || die "no metadata for '$part'"
 
         info "attrs [$part]"
-        while IFS='|' read -r rel uid gid mode ctx caps; do
-            [ -n "$rel" ] || continue
-            path="$PORT_ROOTFS$rel"
-            [ -e "$path" ] || [ -L "$path" ] || continue
-            sudo chown -h "$uid:$gid" "$path" || warn "chown: $path"
-            sudo chmod -h "$mode" "$path" 2>/dev/null || true
-            if [ -L "$path" ]; then
-                continue
-            fi
-            if [ -n "$ctx" ]; then
-                sudo setfattr -n security.selinux -v "$ctx" "$path" 2>/dev/null || true
-            fi
-            # security.capability is a 16-byte binary blob: argv can't carry
-            # NULs and setfattr has no stdin mode, and pulling in python3 to
-            # write it is a runtime dep for data stock builds never have
-            # (their caps are all 0x0). so it's recorded, not re-applied.
-            if [ "$caps" != "0x0" ]; then
-                warn "caps not re-applied: $path"
-            fi
-        done < "$cfg"
+        apply_attrs "$cfg"
 
         info "erofs [$part]"
         rm -f "$img"

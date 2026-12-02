@@ -12,16 +12,16 @@ TARGET_CFG="./target/$TARGET/config.sh"
 [ -f "$BASE_CFG" ]   || { echo "no base config: $BASE_CFG" >&2; exit 1; }
 [ -f "$TARGET_CFG" ] || { echo "no target config: $TARGET_CFG" >&2; exit 1; }
 
-# data + helpers + the phase modules
+# data + helpers + the phase scripts
 source ./config.sh
-source ./scripts/lib.sh
+source ./scripts/common.sh
 source ./scripts/firmware.sh
 source ./scripts/patch_port.sh
 source ./scripts/repack_img.sh
 
 # fail fast on missing tools, before any work
 require_cmds samloader curl lz4 unzip tar simg2img lpunpack fsck.erofs mkfs.erofs \
-    getfattr setfattr find awk tac sed sudo
+    getfattr setfattr find awk tac sed sudo xxd
 
 # stable role paths the patches read (donor = $SOURCE, target = $TARGET)
 SOURCE_UNPACKED="$WORK_DIR/firmwares/$SOURCE/unpacked"
@@ -31,27 +31,9 @@ TARGET_UNPACKED="$WORK_DIR/firmwares/$TARGET/unpacked"
 TARGET_ROOTFS="$WORK_DIR/firmwares/$TARGET/rootfs"
 TARGET_METADATA="$WORK_DIR/firmwares/$TARGET/metadata"
 
-# prep one firmware node: source its cfg (leaves MODEL/REGION/VERSION/PATCHES set),
-# point CURRENT_* at it, then download + unpack + split.
-fetch() { source "$1"; load_firmware_env "$2"; prepare_firmware; }
-
-# record the inputs so any output image traces back to them
-write_manifest() {
-    mkdir -p "$OUTPUT"
-    {
-        echo "CosmicUI build manifest"
-        echo "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        echo "rom=$ROM_NAME $ROM_VERSION"
-        echo "target=$TARGET model=$TARGET_MODEL region=$TARGET_REGION version=${TARGET_VERSION:-latest}"
-        echo "base=$SOURCE model=$DONOR_MODEL region=$DONOR_REGION version=${DONOR_VERSION:-latest}"
-        if command -v git >/dev/null 2>&1; then
-            echo "git_commit=$(git rev-parse HEAD 2>/dev/null || echo unknown)"
-            echo "git_dirty=$([ -n "$(git status --porcelain 2>/dev/null)" ] && echo yes || echo no)"
-        fi
-        echo "patches:"
-        printf '  - %s\n' "${DONOR_PATCHES[@]}"
-    } > "$OUTPUT/build-info.txt"
-}
+# prep one firmware node: source its cfg (sets MODEL/REGION/VERSION/PATCHES),
+# point the firmware vars at it, then download + unpack + split.
+fetch() { source "$1"; firmware_paths "$2"; prepare_firmware; }
 
 main() {
     info "1/4 donor ($SOURCE)"
@@ -63,8 +45,8 @@ main() {
     fetch "$TARGET_CFG" "$TARGET"
     TARGET_MODEL="$MODEL"; TARGET_REGION="$REGION"; TARGET_VERSION="$VERSION"
 
-    info "3/4 patch port"
-    PATCHES=("${DONOR_PATCHES[@]}")  # the patch phase always applies the donor's patch list
+    info "3/4 patches"
+    PATCHES=("${DONOR_PATCHES[@]}")  # always apply the donor's patch list
     patch_port
 
     info "4/4 repack"

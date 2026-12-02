@@ -28,7 +28,7 @@ How one runs, in patch_port():
 
 Inside patch.sh you have: ROOT_DIR, WORK_DIR, OUTPUT, PORT, PORT_ROOTFS,
 PORT_METADATA, SOURCE_*, TARGET_*, MODEL, REGION, VERSION, ROM_NAME,
-ROM_VERSION, and the info/warn/die/merge_metadata helpers from lib.sh.
+ROM_VERSION, and the info/warn/die/merge_metadata helpers from common.sh.
 
 Conventions: use sudo for anything under PORT_ROOTFS (it's root-owned),
 plain redirects are fine in PORT_METADATA; guard your inputs and make a
@@ -43,9 +43,8 @@ same spelling as the on-disk path:
 
 uid/gid are numbers, never names. selinux is the label text as-is
 (e.g. u:object_r:system_file:s0), empty means "leave it alone"; caps is
-0x + hex of the 16-byte kernel_cap_t, or 0x0 for none. caps are recorded
-for reference but not re-applied by repack - writing a 16-byte binary
-blob would need an extra tool, and stock builds carry none (all 0x0).
+0x + hex of the 16-byte kernel_cap_t, or 0x0 for none. repack restores
+caps through xxd + setfattr, so they land byte-exact.
 
 The partition is the file suffix (unified_config-vendor feeds vendor.img).
 repack applies these before mkfs.erofs, so anything you add needs an entry

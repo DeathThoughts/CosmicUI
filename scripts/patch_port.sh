@@ -1,5 +1,6 @@
 #!/bin/bash
-# copy donor into $PORT, then apply each patch in order
+# copy the donor into $PORT, then apply each declared patch in order
+
 patch_port() {
     case "$PORT" in "$WORK_DIR"/port) ;; *) die "unexpected PORT: $PORT" ;; esac
 
@@ -18,7 +19,7 @@ patch_port() {
 
     local patch dir cfg
     for patch in "${PATCHES[@]}"; do
-        dir="./patches/$patch"
+        dir="$ROOT_DIR/patches/$patch"
         [ -d "$dir" ] || die "patch '$patch' not found"
 
         for cfg in "$dir"/unified_config-*; do

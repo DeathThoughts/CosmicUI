@@ -1,10 +1,9 @@
 #!/bin/bash
-# firmware prep module: pull the zip, unpack it, split super into images.
-# the functions operate on the CURRENT_* path vars set by load_firmware_env.
+# firmware prep: download the zip, unpack it, split super, extract partitions.
 
 # pull the firmware zip via samloader; empty VERSION means latest
 download_fw() {
-    info "getting $CURRENT_MODE ($MODEL, CSC $REGION)"
+    info "getting $NODE_DIR ($MODEL, CSC $REGION)"
     mkdir -p "$NODE_DIR/downloads"
     if [ -f "$FIRMWARE" ]; then
         info "have $FIRMWARE"
@@ -37,7 +36,7 @@ unpack_fw() {
     mkdir -p "$UNPACKED"
 
     local ap
-    ap="$(unzip -l "$FIRMWARE" | awk '{print $4}' | grep -m1 '^AP_')"
+    ap="$(unzip -l "$FIRMWARE" | awk '{print $4}' | grep -m1 '^AP_' || true)"
     if [ -n "$ap" ]; then
         info "extracting $ap"
         unzip -p "$FIRMWARE" "$ap" | tar -xC "$UNPACKED" || die "extract failed"
@@ -61,37 +60,11 @@ unpack_fw() {
     info "unpacked to $UNPACKED"
 }
 
-# split super.img into partition images + dump unified_config-<part> per part
-unpack_img() {
-    local imgs img fails=0 names name
-    if [ ! -d "$ROOTFS" ] || [ -z "$(ls -A "$ROOTFS" 2>/dev/null)" ]; then
-        ensure_extracted
-        mapfile -t imgs < <(find "$EXTRACTED" -maxdepth 1 -type f -name '*.img' | sort)
-        [ ${#imgs[@]} -gt 0 ] || die "no .img in $EXTRACTED"
-        mkdir -p "$ROOTFS" "$METADATA"
-        for img in "${imgs[@]}"; do
-            unpack_one "$img" || fails=$((fails + 1))
-        done
-        [ "$fails" -eq 0 ] || die "$fails partition(s) failed"
-        return 0
-    fi
-
-    # tree is cached; metadata is a derivative of it, so re-record any
-    # part whose config went missing instead of re-extracting everything
-    mkdir -p "$METADATA"
-    mapfile -t names < <(find "$ROOTFS" -mindepth 1 -maxdepth 1 -type d -printf '%f\n')
-    for name in "${names[@]}"; do
-        [ -s "$METADATA/unified_config-$name" ] || {
-            info "re-recording $name"
-            record_attrs "$ROOTFS/$name" "$METADATA/unified_config-$name"
-        }
-    done
-    info "have $ROOTFS"
-}
-
 # make sure $EXTRACTED holds the raw partition images, splitting super.img if needed
 ensure_extracted() {
-    [ -f "$EXTRACTED/system.img" ] && [ -f "$EXTRACTED/vendor.img" ] && return 0
+    if [ -n "$(find "$EXTRACTED" -maxdepth 1 -type f -name '*.img' -print -quit 2>/dev/null)" ]; then
+        return 0
+    fi
     [ -f "$UNPACKED/super.img" ] || die "no super.img in $UNPACKED"
     mkdir -p "$EXTRACTED"
 
@@ -134,40 +107,24 @@ unpack_one() {
     return 0
 }
 
-# dump rel|uid|gid|mode|selinux|cap for every entry under $1 into $2.
-# rel is relative to the node's rootfs dir ($1's parent, partition dir
-# included), so a cfg path IS the on-disk path under rootfs/ - one spelling.
-# uid/gid are numbers (%U/%G), never names: %u resolves against the *build
-# host's* passwd db, so uid 2000 would come out as whatever local user
-# owns it. labels stay readable text (the tag itself); caps stay hex
-# because a capability really is a 16-byte binary blob.
-record_attrs() {
-    local out="$1" cfg="$2" pfx num sel cap
-    pfx="${out%/*}"
-    num="$(mktemp)"; sel="$(mktemp)"; cap="$(mktemp)"
-    # -printf is lstat, so symlinks report their own link mode (matches
-    # repack's chown -h / chmod -h). getfattr dumps each xattr recursively;
-    # it exits non-zero when some file lacks the attribute, but the dump is
-    # still complete, so keep going. each temp file holds only its own
-    # attribute, so awk just joins the three streams.
-    sudo find "$out" -printf '%p|%U|%G|%m\n' > "$num"
-    sudo getfattr -R -n security.selinux    -h --absolute-names "$out" > "$sel" 2>/dev/null || true
-    sudo getfattr -R -n security.capability -e hex -h --absolute-names "$out" > "$cap" 2>/dev/null || true
-    awk -v PFX="$pfx" '
-      /^# file: /               { cur = substr($0, 9); next }
-      /^security\.selinux="/    { v = substr($0, index($0, "=") + 2); sub(/"$/, "", v); sel[cur] = v; next }
-      /^security\.capability=/  { cap[cur] = substr($0, index($0, "=") + 1); next }
-      !index($0, "|") { next }   # blank lines between getfattr blocks
-      {
-        split($0, a, "|"); p = a[1]
-        c = (p in sel) ? sel[p] : ""
-        k = (p in cap) ? cap[p] : "0x0"
-        rel = (substr(p, 1, length(PFX)) == PFX) ? substr(p, length(PFX) + 1) : p
-        printf "%s|%s|%s|%s|%s|%s\n", rel, a[2], a[3], a[4], c, k
-      }
-    ' "$sel" "$cap" "$num" > "$cfg"
-    rm -f "$num" "$sel" "$cap"
+# extract every raw partition image into $ROOTFS
+unpack_img() {
+    if [ -d "$ROOTFS" ] && [ -n "$(ls -A "$ROOTFS" 2>/dev/null)" ]; then
+        info "have $ROOTFS"
+        return 0
+    fi
+
+    ensure_extracted
+    local -a imgs
+    mapfile -t imgs < <(find "$EXTRACTED" -maxdepth 1 -type f -name '*.img' | sort)
+    [ ${#imgs[@]} -gt 0 ] || die "no .img in $EXTRACTED"
+
+    mkdir -p "$ROOTFS" "$METADATA"
+    local img fails=0
+    for img in "${imgs[@]}"; do
+        unpack_one "$img" || fails=$((fails + 1))
+    done
+    [ "$fails" -eq 0 ] || die "$fails partition(s) failed"
 }
 
-# run the whole prep for the current firmware set
 prepare_firmware() { download_fw; unpack_fw; unpack_img; }
