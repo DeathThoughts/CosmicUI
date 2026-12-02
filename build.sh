@@ -23,6 +23,16 @@ source ./scripts/repack_img.sh
 require_cmds samloader curl lz4 unzip tar simg2img lpunpack fsck.erofs mkfs.erofs \
     getfattr setfattr find awk tac sed sudo
 
+# one password up front: the cached PAM ticket carries every privileged
+# call in the build, and a background refresh keeps it alive past the
+# distro's ticket timeout (~15 min, which a full build can outlive), so
+# the build never stops on a prompt mid-way
+info "root needed (one password now, ticket kept warm for the build)"
+sudo -v
+( while :; do sleep 150; sudo -n -v 2>/dev/null || break; done ) &
+KEEPALIVE=$!
+trap 'kill $KEEPALIVE 2>/dev/null' EXIT
+
 # stable role paths the mods read (donor = $SOURCE, target = $TARGET)
 SOURCE_UNPACKED="$WORK_DIR/firmwares/$SOURCE/unpacked"
 SOURCE_ROOTFS="$WORK_DIR/firmwares/$SOURCE/rootfs"
@@ -71,6 +81,8 @@ main() {
     repack_img
 
     write_manifest
+    kill "$KEEPALIVE" 2>/dev/null
+    wait "$KEEPALIVE" 2>/dev/null || :
     info "done. images in $OUTPUT/super"
 }
 main

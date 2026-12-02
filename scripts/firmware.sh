@@ -122,10 +122,11 @@ unpack_one() {
     : > "$cfg"
 
     info "unpacking $name..."
-    sudo rm -rf "$out"; mkdir -p "$out"
-    if ! sudo fsck.erofs --extract="$out" --xattrs --force --overwrite --preserve "$img" >/dev/null; then
-        warn "failed: $name"; sudo rm -rf "$out"; return 1
-    fi
+    # one privileged pass: wipe, recreate, extract with xattrs preserved
+    sudo bash -c 'set -e
+rm -rf "$1"; mkdir -p "$1"
+fsck.erofs --extract="$1" --xattrs --force --overwrite --preserve "$2" >/dev/null
+' _ "$out" "$img" || { warn "failed: $name"; sudo rm -rf "$out"; return 1; }
     if [ -z "$(ls -A "$out" 2>/dev/null)" ]; then
         warn "empty: $name"; sudo rm -rf "$out"; return 1
     fi
@@ -145,14 +146,18 @@ record_attrs() {
     local out="$1" cfg="$2" pfx num sel cap
     pfx="${out%/*}"
     num="$(mktemp)"; sel="$(mktemp)"; cap="$(mktemp)"
-    # the tree is root-owned, so three root calls (the ticket is cached
-    # after the first); awk stays a user process. -printf is lstat, so
-    # symlinks report their own link mode (matches repack's lchown).
-    sudo find "$out" -printf '%p|%U|%G|%m\n' > "$num"
-    # one recursive dump per xattr; text mode prints the label quoted,
-    # caps in hex. each file holds only its own attribute, so awk joins.
-    sudo getfattr -R -n security.selinux   -h --absolute-names "$out" > "$sel" 2>/dev/null
-    sudo getfattr -R -n security.capability -e hex -h --absolute-names "$out" > "$cap" 2>/dev/null
+    # one privileged pass (ticket cached by build.sh's sudo -v): find +
+    # both xattr dumps inside a single bash, no PAM check per call.
+    # -printf is lstat, so symlinks report their own link mode.
+    # getfattr text mode prints the label quoted, caps stay hex; each file
+    # holds only its own attribute, so awk just joins the streams.
+    # getfattr -R exits non-zero when any file lacks the attribute; its dump
+    # is still correct for the files that have it, so don't gate on it.
+    sudo bash -c 'set -e
+find "$1" -printf "%p|%U|%G|%m\n" > "$2"
+getfattr -R -n security.selinux    -h --absolute-names "$1" > "$3" 2>/dev/null || :
+getfattr -R -n security.capability -e hex -h --absolute-names "$1" > "$4" 2>/dev/null || :
+' _ "$out" "$num" "$sel" "$cap"
     awk -v PFX="$pfx" '
       /^# file: /               { cur = substr($0, 9); next }
       /^security\.selinux="/    { v = substr($0, index($0, "=") + 2); sub(/"$/, "", v); sel[cur] = v; next }

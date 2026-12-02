@@ -3,12 +3,14 @@
 patch_port() {
     case "$PORT" in "$WORK_DIR"/port) ;; *) die "unexpected PORT: $PORT" ;; esac
 
-    info "wiping $PORT"
-    sudo rm -rf "$PORT"; mkdir -p "$PORT_ROOTFS" "$PORT_METADATA"
-
-    info "copying donor"
-    sudo cp -a "$SOURCE_ROOTFS"/. "$PORT_ROOTFS/"
-    sudo cp -a "$SOURCE_METADATA"/. "$PORT_METADATA/"
+    info "wiping $PORT, copying donor"
+    # one privileged pass: wipe + recreate + both copies, no PAM per call
+    sudo bash -c 'set -e
+rm -rf "$1"
+mkdir -p "$2" "$3"
+cp -a "$4"/. "$2"/
+cp -a "$5"/. "$3"/
+' _ "$PORT" "$PORT_ROOTFS" "$PORT_METADATA" "$SOURCE_ROOTFS" "$SOURCE_METADATA"
 
     # loose images (boot, dtbo, ...)
     if [ -d "$SOURCE_UNPACKED" ]; then
