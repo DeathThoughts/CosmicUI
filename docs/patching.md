@@ -43,7 +43,9 @@ same spelling as the on-disk path:
 
 uid/gid are numbers, never names. selinux is the label text as-is
 (e.g. u:object_r:system_file:s0), empty means "leave it alone"; caps is
-0x + hex of the 16-byte kernel_cap_t, or 0x0 for none.
+0x + hex of the 16-byte kernel_cap_t, or 0x0 for none. caps are recorded
+for reference but not re-applied by repack - writing a 16-byte binary
+blob would need an extra tool, and stock builds carry none (all 0x0).
 
 The partition is the file suffix (unified_config-vendor feeds vendor.img).
 repack applies these before mkfs.erofs, so anything you add needs an entry

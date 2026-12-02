@@ -28,14 +28,12 @@ repack_img() {
             if [ -n "$ctx" ]; then
                 sudo setfattr -n security.selinux -v "$ctx" "$path" 2>/dev/null || true
             fi
+            # security.capability is a 16-byte binary blob: argv can't carry
+            # NULs and setfattr has no stdin mode, and pulling in python3 to
+            # write it is a runtime dep for data stock builds never have
+            # (their caps are all 0x0). so it's recorded, not re-applied.
             if [ "$caps" != "0x0" ]; then
-                # a capability is a 16-byte binary blob; argv can't carry NULs
-                # and setfattr has no stdin mode, so this cold path (stock
-                # data has none) shells to python3 to write it byte-exact.
-                command -v python3 >/dev/null || { warn "python3 missing, cannot set caps: $path"; continue; }
-                sudo python3 -c 'import os, sys
-os.setxattr(sys.argv[1], "security.capability", bytes.fromhex(sys.argv[2][2:]), follow_symlinks=False)' \
-                    "$path" "$caps" || warn "caps: $path"
+                warn "caps not re-applied: $path"
             fi
         done < "$cfg"
 
