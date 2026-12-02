@@ -9,12 +9,12 @@
 # ro.boot.bootloader. Metadata for the new paths is merged from
 # unified_config-vendor by patch_port.sh.
 
-MOD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PATCH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Both variants are baked into the mod, so the built vendor is identical no
+# Both variants are baked into the patch, so the built vendor is identical no
 # matter which variant's firmware is the build source.
-B_SRC="$MOD_DIR/A556B"
-E_SRC="$MOD_DIR/A556E"
+B_SRC="$PATCH_DIR/A556B"
+E_SRC="$PATCH_DIR/A556E"
 
 # B follows the target firmware being built; E is the donor variant baked in.
 B_MODEL="${MODEL:-SM-A556B}"
@@ -51,7 +51,7 @@ sudo cp -a "$E_SRC/tee/." "$FW_DIR/tee/$E_BOOTLOADER/"
 
 # Variant bind-mount rules.
 sudo mkdir -p "$PORT_VENDOR/etc/init"
-sudo cp -a "$MOD_DIR/init.a55x.unify.rc" "$PORT_VENDOR/etc/init/init.a55x.unify.rc"
+sudo cp -a "$PATCH_DIR/init.a55x.unify.rc" "$PORT_VENDOR/etc/init/init.a55x.unify.rc"
 
 # Drop the stock /vendor/tee entries; the files now live under /vendor/firmware/tee.
 sed -i '/^\/vendor\/tee\//d' "$PORT_METADATA/unified_config-vendor"

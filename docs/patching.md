@@ -1,28 +1,28 @@
-# writing mods
+# writing patches
 
-A mod is a small dir that makes one change to the port tree. When you find a
-device bug while testing, the fix goes in a mod so the next rebuild stays
+A patch is a small dir that makes one change to the port tree. When you find a
+device bug while testing, the fix goes in a patch so the next rebuild stays
 clean and reproducible.
 
-A mod dir has, optionally:
+A patch dir has, optionally:
 
-    mods/<name>/patch.sh           the actual change
-    mods/<name>/unified_config-p   extra metadata lines for partition p
+    patches/<name>/patch.sh           the actual change
+    patches/<name>/unified_config-p   extra metadata lines for partition p
 
-Shared mods live at the top level, device-specific ones under mods/<device>/.
+Shared patches live at the top level, device-specific ones under patches/<device>/.
 
-You declare a mod in the base config (target/<dev>/<base>.sh) in apply order:
+You declare a patch in the base config (target/<dev>/<base>.sh) in apply order:
 
-    MODS=("vendor-replacement" "selinux-mappings" ... "a55/camera-lib-fix")
+    PATCHES=("vendor-replacement" "selinux-mappings" ... "a55/camera-lib-fix")
 
-Later mods win on the same file or metadata path, so run the stock
-replacement mods first and device fixes after. A listed mod that isn't on
+Later patches win on the same file or metadata path, so run the stock
+replacement patches first and device fixes after. A listed patch that isn't on
 disk is a hard error.
 
 How one runs, in patch_port():
 
 1. every unified_config-* in the dir is merged into the port metadata —
-   port lines first, mod lines appended, duplicate paths keep the last.
+   port lines first, patch lines appended, duplicate paths keep the last.
 2. patch.sh is sourced in a subshell with set -e; if it exits nonzero the
    build stops. Use `return 0` to bail out and still count as success.
 
@@ -50,10 +50,10 @@ repack applies these before mkfs.erofs, so anything you add needs an entry
 or it gets default labels. Lines for paths that don't exist on disk are
 skipped, so deleting a file never needs pruning.
 
-mods/chrome-64 is the minimal pattern (delete a dir + prune its metadata).
+patches/chrome-64 is the minimal pattern (delete a dir + prune its metadata).
 
-Check a mod without a full build with `bash -n mods/<name>/patch.sh`.
+Check a patch without a full build with `bash -n patches/<name>/patch.sh`.
 Re-running ./build.sh reuses workspace/firmwares (download/unpack no-op),
-so you're testing the mod phase. It writes workspace/output/build-info.txt
-with the date, rom, target/base, git commit + dirty flag, and the exact MODS
+so you're testing the patch phase. It writes workspace/output/build-info.txt
+with the date, rom, target/base, git commit + dirty flag, and the exact PATCHES
 list.

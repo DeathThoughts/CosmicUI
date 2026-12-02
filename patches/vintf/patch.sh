@@ -24,15 +24,15 @@ PORT_CFG="$PORT_METADATA/unified_config-system"
 STOCK_CFG="$TARGET_METADATA/unified_config-system"
 
 if [ -f "$STOCK_CFG" ] && [ -f "$PORT_CFG" ]; then
-    TMP_MOD_CFG="$(mktemp)"
-    grep -E "^${VINTF_DIR}" "$STOCK_CFG" > "$TMP_MOD_CFG" || true
+    TMP_PATCH_CFG="$(mktemp)"
+    grep -E "^${VINTF_DIR}" "$STOCK_CFG" > "$TMP_PATCH_CFG" || true
 
-    if [ -s "$TMP_MOD_CFG" ]; then
+    if [ -s "$TMP_PATCH_CFG" ]; then
         # Target entries override donor entries on duplicate paths.
-        merge_metadata "$PORT_CFG" "$TMP_MOD_CFG"
+        merge_metadata "$PORT_CFG" "$TMP_PATCH_CFG"
         info "Synced VINTF metadata"
     else
         warn "No VINTF entries found in target metadata ($STOCK_CFG)"
     fi
-    rm -f "$TMP_MOD_CFG"
+    rm -f "$TMP_PATCH_CFG"
 fi

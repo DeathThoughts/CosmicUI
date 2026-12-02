@@ -8,4 +8,4 @@ OUTPUT="$WORK_DIR/output"
 PORT="$WORK_DIR/port"
 PORT_ROOTFS="$PORT/rootfs"
 PORT_METADATA="$PORT/metadata"
-MODS=()
+PATCHES=()

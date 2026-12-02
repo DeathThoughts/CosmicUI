@@ -1,7 +1,7 @@
 # CosmicUI
 
 An automated, modular ROM port engine: pull a donor firmware, adapt it onto a
-target device, stack your fixes as mods, and repack a flashable build — all in
+target device, stack your fixes as patches, and repack a flashable build — all in
 one place, reproducibly.
 
 The idea is to stop re-doing the same messy manual porting every time an
@@ -9,15 +9,15 @@ update drops. CosmicUI keeps the moving parts separate:
 
 - **target** — the device you're building for (`target/<dev>/config.sh`)
 - **base** — the donor firmware you port from (`target/<dev>/<base>.sh`)
-- **mods** — isolated, reusable fixes and patches (`mods/`)
+- **patches** — isolated, reusable fixes and patches (`patches/`)
 
 Mix and match any of them, rebuild whenever a new base or security patch
 lands, and every build records its inputs so results are traceable.
 
 Getting started:
 
-1. read [How to Port](docs/porting.md) — set up a target, pick a base, declare your mods, run `./build.sh <target> <base>`
-2. read [Writing Mods](docs/modding.md) — how mods work and how to add a fix
+1. read [How to Port](docs/porting.md) — set up a target, pick a base, declare your patches, run `./build.sh <target> <base>`
+2. read [Writing Patches](docs/patching.md) — how patches work and how to add a fix
 
 ## roadmap
 
@@ -26,5 +26,5 @@ Getting started:
 
 ## contributing
 
-Fixed a device bug or added a target? Package it cleanly as a mod or target
+Fixed a device bug or added a target? Package it cleanly as a patch or target
 config and open a PR.
