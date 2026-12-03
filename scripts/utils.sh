@@ -20,5 +20,4 @@ ff_del() {
     local tag="$1"
     sudo sed -i -E "/<${tag}>/d" "$FILE"
     echo "ff: del $tag"
-}      echo "ff: deleted"
 }
