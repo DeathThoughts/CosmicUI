@@ -5,7 +5,7 @@ patch_port() {
     case "$PORT" in "$WORK_DIR"/port) ;; *) die "unexpected PORT: $PORT" ;; esac
 
     info "wiping $PORT"
-    sudo rm -rf "$PORT"; mkdir -p "$PORT_ROOTFS" "$PORT_METADATA"
+    sudo rm -rf "$PORT" && mkdir -p "$PORT_ROOTFS" "$PORT_METADATA"
 
     info "copying donor"
     sudo cp -a "$SOURCE_ROOTFS"/. "$PORT_ROOTFS/"
@@ -14,8 +14,10 @@ patch_port() {
     # loose images (boot, dtbo, ...)
     if [ -d "$SOURCE_UNPACKED" ]; then
         find "$SOURCE_UNPACKED" -maxdepth 1 -type f -name '*.img' \
-            ! -name 'super.img' ! -name 'super.img.raw' -exec cp -- {} "$PORT/" \;
+            ! -name 'super.img' ! -name 'super.img.raw' -exec cp -f -- {} "$PORT/" \;
     fi
+
+    [ ${#PATCHES[@]} -gt 0 ] || { info "no patches to apply"; return 0; }
 
     local patch dir cfg
     for patch in "${PATCHES[@]}"; do
@@ -24,12 +26,12 @@ patch_port() {
 
         for cfg in "$dir"/unified_config-*; do
             [ -f "$cfg" ] || continue
-            merge_metadata "$PORT_METADATA/$(basename "$cfg")" "$cfg"
+            merge_metadata "$PORT_METADATA/${cfg##*/}" "$cfg"
         done
 
         if [ -f "$dir/patch.sh" ]; then
             info "patch: $patch"
-            # subshell so a failed patch can't half-poison the tree
+            # isolate env changes so a failed patch doesn't leak state
             ( set -e; source "$dir/patch.sh" ) || die "patch '$patch' failed"
         else
             info "patch: $patch (metadata only)"

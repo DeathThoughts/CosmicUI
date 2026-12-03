@@ -3,39 +3,45 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
-usage() { echo "usage: ./build.sh <target> <base>" >&2; exit 2; }
-TARGET="${1:-}"; SOURCE="${2:-}"
+usage() {
+    printf 'usage: ./build.sh <target> <base>\n' >&2
+    exit 2
+}
+
+TARGET="${1:-}"
+SOURCE="${2:-}"
 [ -n "$TARGET" ] && [ -n "$SOURCE" ] || usage
 
 BASE_CFG="./target/$TARGET/$SOURCE.sh"
 TARGET_CFG="./target/$TARGET/config.sh"
-[ -f "$BASE_CFG" ]   || { echo "no base config: $BASE_CFG" >&2; exit 1; }
-[ -f "$TARGET_CFG" ] || { echo "no target config: $TARGET_CFG" >&2; exit 1; }
+[ -f "$BASE_CFG" ]   || { printf 'no base config: %s\n' "$BASE_CFG" >&2; exit 1; }
+[ -f "$TARGET_CFG" ] || { printf 'no target config: %s\n' "$TARGET_CFG" >&2; exit 1; }
 
-# data + helpers + the phase scripts
+# load config, helpers, and pipeline stages
 source ./config.sh
 source ./scripts/common.sh
 source ./scripts/firmware.sh
 source ./scripts/patch_port.sh
 source ./scripts/repack_img.sh
+source ./scripts/utils.sh
 
-# fail fast on missing tools, before any work
+# fail fast before starting any work
 require_cmds samloader curl lz4 unzip tar simg2img lpunpack fsck.erofs mkfs.erofs \
     getfattr setfattr find awk tac sed sudo xxd
 
-
-# prep one firmware node: source its cfg (sets MODEL/REGION/VERSION/PATCHES),
-# point the firmware vars at it, then download + unpack + split.
-fetch() { source "$1"; firmware_paths "$2"; prepare_firmware; }
+# prepare one firmware node and extract its partitions
+fetch() {
+    source "$1"
+    firmware_paths "$2"
+    prepare_firmware
+}
 
 main() {
     info "1/4 donor ($SOURCE)"
     fetch "$BASE_CFG" "$SOURCE"
-    DONOR_MODEL="$MODEL"; DONOR_REGION="$REGION"; DONOR_VERSION="$VERSION"
 
     info "2/4 target ($TARGET)"
     fetch "$TARGET_CFG" "$TARGET"
-    TARGET_MODEL="$MODEL"; TARGET_REGION="$REGION"; TARGET_VERSION="$VERSION"
 
     info "3/4 patches"
     patch_port
@@ -46,4 +52,5 @@ main() {
     write_manifest
     info "done. images in $OUTPUT/super"
 }
+
 main

@@ -1,23 +1,16 @@
 #!/bin/bash
 # firmware prep: download the zip, unpack it, split super, extract partitions.
 
-# pull the firmware zip via samloader; empty VERSION means latest
 download_fw() {
     info "getting $NODE_DIR ($MODEL, CSC $REGION)"
     mkdir -p "$NODE_DIR/downloads"
-    if [ -f "$FIRMWARE" ]; then
-        info "have $FIRMWARE"
-        return 0
-    fi
+    [ -f "$FIRMWARE" ] && { info "have $FIRMWARE"; return 0; }
 
-    local ver
-    if [ -n "$VERSION" ]; then
-        ver="$VERSION"
-    else
+    local ver="$VERSION"
+    if [ -z "$ver" ]; then
         info "no pin, checking latest"
-        ver="$(samloader check-update -m "$MODEL" -r "$REGION" | tail -n1 | tr -d '\r')" \
-            || die "could not resolve latest for $MODEL/$REGION"
-        [ -n "$ver" ] || die "empty version for $MODEL/$REGION"
+        ver="$(samloader check-update -m "$MODEL" -r "$REGION" | tail -n1 | tr -d '\r')"
+        [ -n "$ver" ] || die "could not resolve version for $MODEL/$REGION"
     fi
 
     info "downloading $ver"
@@ -26,104 +19,92 @@ download_fw() {
     [ -s "$FIRMWARE" ] || { rm -f "$FIRMWARE"; die "$FIRMWARE missing or empty"; }
 }
 
-# unpack firmware.zip into $UNPACKED: AP_*.tar payload if present, then lz4
 unpack_fw() {
-    if [ -d "$UNPACKED" ] && [ -n "$(ls -A "$UNPACKED" 2>/dev/null)" ]; then
-        info "have $UNPACKED"
+    if find "$EXTRACTED" -maxdepth 1 -type f -name '*.img' -print -quit 2>/dev/null | grep -q .; then
+        info "have $EXTRACTED"
         return 0
     fi
-    [ -f "$FIRMWARE" ] || die "no firmware at $FIRMWARE"
-    mkdir -p "$UNPACKED"
 
-    local ap
-    ap="$(unzip -l "$FIRMWARE" | awk '{print $4}' | grep -m1 '^AP_' || true)"
-    if [ -n "$ap" ]; then
-        info "extracting $ap"
-        unzip -p "$FIRMWARE" "$ap" | tar -xC "$UNPACKED" || die "extract failed"
-    else
-        info "no AP pkg, unpacking zip directly"
-        unzip -j -q "$FIRMWARE" '*' -d "$UNPACKED" || die "unpack failed"
-    fi
+    if [ -z "$(ls -A "$UNPACKED" 2>/dev/null)" ]; then
+        [ -f "$FIRMWARE" ] || die "no firmware at $FIRMWARE"
+        mkdir -p "$UNPACKED"
 
-    shopt -s nullglob
-    local lz=("$UNPACKED"/*.lz4)
-    shopt -u nullglob
-    if [ ${#lz[@]} -gt 0 ]; then
-        info "gunzipping ${#lz[@]}"
+        local ap
+        ap="$(unzip -l "$FIRMWARE" | awk '/^AP_/ {print $4; exit}')"
+        if [ -n "$ap" ]; then
+            info "extracting $ap"
+            unzip -p "$FIRMWARE" "$ap" | tar -xC "$UNPACKED" || die "extract failed"
+        else
+            info "no AP pkg, unpacking zip directly"
+            unzip -j -q "$FIRMWARE" '*' -d "$UNPACKED" || die "unpack failed"
+        fi
+
         local f
-        for f in "${lz[@]}"; do
+        for f in "$UNPACKED"/*.lz4; do
+            [ -e "$f" ] || break
+            info "decompressing ${f##*/}"
             lz4 -d -f --rm "$f" "${f%.lz4}" >/dev/null || die "lz4 failed: $f"
         done
+
+        [ -n "$(ls -A "$UNPACKED" 2>/dev/null)" ] || die "unpack produced nothing"
+        info "unpacked to $UNPACKED"
     fi
 
-    [ -n "$(ls -A "$UNPACKED" 2>/dev/null)" ] || die "unpack produced nothing"
-    info "unpacked to $UNPACKED"
-}
-
-# make sure $EXTRACTED holds the raw partition images, splitting super.img if needed
-ensure_extracted() {
-    if [ -n "$(find "$EXTRACTED" -maxdepth 1 -type f -name '*.img' -print -quit 2>/dev/null)" ]; then
-        return 0
-    fi
     [ -f "$UNPACKED/super.img" ] || die "no super.img in $UNPACKED"
     mkdir -p "$EXTRACTED"
 
+    local raw="$UNPACKED/super.img.raw"
     info "super.img -> raw"
-    simg2img "$UNPACKED/super.img" "$UNPACKED/super.img.raw" \
-        || { rm -f "$UNPACKED/super.img.raw"; die "simg2img failed"; }
-    [ -s "$UNPACKED/super.img.raw" ] || { rm -f "$UNPACKED/super.img.raw"; die "empty raw image"; }
+    simg2img "$UNPACKED/super.img" "$raw" && [ -s "$raw" ] || { rm -f "$raw"; die "simg2img failed"; }
 
     info "lpunpacking..."
-    lpunpack "$UNPACKED/super.img.raw" "$EXTRACTED" \
-        || { rm -f "$UNPACKED/super.img.raw"; die "lpunpack failed"; }
-    rm -f "$UNPACKED/super.img.raw"
+    lpunpack "$raw" "$EXTRACTED" || { rm -f "$raw"; die "lpunpack failed"; }
+    rm -f "$raw"
 
-    # drop slot_b, flatten slot_a names
-    ( cd "$EXTRACTED" || exit 1
-      rm -f ./*_b.img
-      for f in ./*_a.img; do [ -f "$f" ] && mv -- "$f" "${f%_a.img}.img"; done
-    ) || die "slot normalize failed"
-}
-
-# extract one partition image into $ROOTFS/<name> and record its attrs
-unpack_one() {
-    local img="$1" name out cfg
-    name="$(basename "$img" .img)"
-    out="$ROOTFS/$name"
-    case "$out" in "$ROOTFS"/*) ;; *) die "unexpected path: $out" ;; esac
-    cfg="$METADATA/unified_config-$name"
-    : > "$cfg"
-
-    info "unpacking $name..."
-    sudo rm -rf "$out"; mkdir -p "$out"
-    if ! sudo fsck.erofs --extract="$out" --xattrs --force --overwrite --preserve "$img" >/dev/null; then
-        warn "failed: $name"; sudo rm -rf "$out"; return 1
-    fi
-    if [ -z "$(ls -A "$out" 2>/dev/null)" ]; then
-        warn "empty: $name"; sudo rm -rf "$out"; return 1
-    fi
-    record_attrs "$out" "$cfg"
-    info "$name done"
-    return 0
+    local img
+    rm -f "$EXTRACTED"/*_b.img
+    for img in "$EXTRACTED"/*_a.img; do
+        [ -f "$img" ] && mv -- "$img" "${img%_a.img}.img"
+    done
+    info "extracted partitions to $EXTRACTED"
 }
 
 # extract every raw partition image into $ROOTFS
 unpack_img() {
-    if [ -d "$ROOTFS" ] && [ -n "$(ls -A "$ROOTFS" 2>/dev/null)" ]; then
+    if [ -n "$(ls -A "$ROOTFS" 2>/dev/null)" ]; then
         info "have $ROOTFS"
         return 0
     fi
 
-    ensure_extracted
+    unpack_fw
     local -a imgs
     mapfile -t imgs < <(find "$EXTRACTED" -maxdepth 1 -type f -name '*.img' | sort)
     [ ${#imgs[@]} -gt 0 ] || die "no .img in $EXTRACTED"
 
     mkdir -p "$ROOTFS" "$METADATA"
-    local img fails=0
+
+    local img name out cfg fails=0
     for img in "${imgs[@]}"; do
-        unpack_one "$img" || fails=$((fails + 1))
+        name="${img##*/}"; name="${name%.img}"
+        out="$ROOTFS/$name"
+        case "$out" in "$ROOTFS"/*) ;; *) die "unexpected path: $out" ;; esac
+        cfg="$METADATA/unified_config-$name"
+        : > "$cfg"
+
+        info "unpacking $name..."
+        sudo rm -rf "$out" && mkdir -p "$out"
+        if ! sudo fsck.erofs --extract="$out" --xattrs --force --overwrite --preserve "$img" >/dev/null \
+            || [ -z "$(ls -A "$out" 2>/dev/null)" ]; then
+            warn "failed or empty: $name"
+            sudo rm -rf "$out"
+            fails=$((fails + 1))
+            continue
+        fi
+
+        record_attrs "$out" "$cfg"
+        info "$name done"
     done
+
     [ "$fails" -eq 0 ] || die "$fails partition(s) failed"
 }
 

@@ -3,7 +3,7 @@
 
 repack_img() {
     case "$OUTPUT" in "$WORK_DIR"/output) ;; *) die "unexpected OUTPUT: $OUTPUT" ;; esac
-    sudo rm -rf "$OUTPUT"; mkdir -p "$OUTPUT/super"
+    [ -d "$PORT_ROOTFS" ] || die "missing $PORT_ROOTFS"
 
     local -a parts
     mapfile -t parts < <(find "$PORT_ROOTFS" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
@@ -11,10 +11,15 @@ repack_img() {
 
     local part src img cfg
     for part in "${parts[@]}"; do
+        [ -f "$PORT_METADATA/unified_config-$part" ] || die "no metadata for '$part'"
+    done
+
+    sudo rm -rf "$OUTPUT" && mkdir -p "$OUTPUT/super"
+
+    for part in "${parts[@]}"; do
         src="$PORT_ROOTFS/$part"
         img="$OUTPUT/super/$part.img"
         cfg="$PORT_METADATA/unified_config-$part"
-        [ -f "$cfg" ] || die "no metadata for '$part'"
 
         info "attrs [$part]"
         apply_attrs "$cfg"
@@ -27,6 +32,8 @@ repack_img() {
         info "[$part] done"
     done
 
-    find "$PORT" -maxdepth 1 -type f -name '*.img' -exec cp -- {} "$OUTPUT/" \;
+    if [ -d "$PORT" ]; then
+        find "$PORT" -maxdepth 1 -type f -name '*.img' -exec cp -f -- {} "$OUTPUT/" \;
+    fi
     info "repacked into $OUTPUT/super"
 }
