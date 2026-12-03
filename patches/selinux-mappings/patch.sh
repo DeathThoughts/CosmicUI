@@ -1,9 +1,17 @@
 #!/bin/bash
 # Replace the donor's SELinux policy-mapping directory with the target's
 # stock one, and sync the metadata so the repack step applies the right
-# labels. (The mapping lives inside the system partition at /system/etc.)
+# labels.
+#
+# This must target the *system_ext* mapping, not the platform one. The port
+# keeps the target's vendor (a55, plat_sepolicy_vers=34.0) but the donor's
+# system policy (s23fe). The donor's system_ext 34.0 mapping references
+# Samsung types (kumihosync/mosey) that only exist in the donor's vendor
+# policy, so secilc cannot resolve them with the target vendor and init
+# aborts before userspace. Using the target's system_ext mapping restores
+# the mapping set that booted before the 69bab24 rewrite.
 
-MAPPING_FS="/system/system/etc/selinux/mapping"   # on-disk == cfg path
+MAPPING_FS="/system/system/system_ext/etc/selinux/mapping"   # on-disk == cfg path
 
 STOCK_MAPPING="$TARGET_ROOTFS$MAPPING_FS"
 PORT_MAPPING="$PORT_ROOTFS$MAPPING_FS"
