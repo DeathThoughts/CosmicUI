@@ -11,10 +11,16 @@ patch_port() {
     sudo cp -a "$SOURCE_ROOTFS"/. "$PORT_ROOTFS/"
     sudo cp -a "$SOURCE_METADATA"/. "$PORT_METADATA/"
 
-    # loose images (boot, dtbo, ...)
-    if [ -d "$SOURCE_UNPACKED" ]; then
-        find "$SOURCE_UNPACKED" -maxdepth 1 -type f -name '*.img' \
-            ! -name 'super.img' ! -name 'super.img.raw' -exec cp -f -- {} "$PORT/" \;
+    # Loose images (boot, dtbo, init_boot, vendor_boot, vbmeta, ...) always
+    # come from the target. The donor's kernel/DT cannot boot this device and
+    # its reserved-memory layout (including secure_camera) does not match the
+    # target TEE, so copying them here silently ships an unbootable or broken
+    # boot chain.
+    if [ -d "$TARGET_UNPACKED" ]; then
+        find "$TARGET_UNPACKED" -maxdepth 1 -type f -name '*.img' \
+            ! -name 'super.img' ! -name 'super.img.raw' \
+            ! -name 'super_empty.img' ! -name 'userdata.img' \
+            -exec cp -f -- {} "$PORT/" \;
     fi
 
     [ ${#PATCHES[@]} -gt 0 ] || { info "no patches to apply"; return 0; }

@@ -30,15 +30,35 @@ unpack_fw() {
         mkdir -p "$UNPACKED"
 
         local ap
-        ap="$(unzip -l "$FIRMWARE" | awk '/^AP_/ {print $4; exit}')"
+        ap="$(unzip -Z1 "$FIRMWARE" 2>/dev/null | grep -E '(^|/)AP_.*\.(tar|tar\.md5|zip)$' | head -n 1)"
         if [ -n "$ap" ]; then
             info "extracting $ap"
-            unzip -p "$FIRMWARE" "$ap" | tar -xC "$UNPACKED" || die "extract failed"
+            case "$ap" in
+                *.zip)
+                    unzip -j -q "$FIRMWARE" "$ap" -d "$UNPACKED" || die "extract zip failed"
+                    local inner_zip="$UNPACKED/${ap##*/}"
+                    unzip -j -q "$inner_zip" '*' -d "$UNPACKED" || die "unpack inner zip failed"
+                    rm -f "$inner_zip"
+                    ;;
+                *)
+                    unzip -p "$FIRMWARE" "$ap" | tar -xf - -C "$UNPACKED" || die "extract AP tar failed"
+                    ;;
+            esac
         else
             info "no AP pkg, unpacking zip directly"
             unzip -j -q "$FIRMWARE" '*' -d "$UNPACKED" || die "unpack failed"
         fi
 
+        # Unpack any nested AP tar/zip left at top level of UNPACKED
+        local nested
+        for nested in "$UNPACKED"/AP_*.tar "$UNPACKED"/AP_*.tar.md5; do
+            [ -f "$nested" ] || continue
+            info "extracting ${nested##*/}"
+            tar -xf "$nested" -C "$UNPACKED" || die "nested tar failed: $nested"
+            rm -f "$nested"
+        done
+
+        # Decompress any .lz4 files (including super.img.lz4)
         local f
         for f in "$UNPACKED"/*.lz4; do
             [ -e "$f" ] || break
@@ -54,12 +74,19 @@ unpack_fw() {
     mkdir -p "$EXTRACTED"
 
     local raw="$UNPACKED/super.img.raw"
-    info "super.img -> raw"
-    simg2img "$UNPACKED/super.img" "$raw" && [ -s "$raw" ] || { rm -f "$raw"; die "simg2img failed"; }
+    local cleanup_raw=0
+    if file -b "$UNPACKED/super.img" 2>/dev/null | grep -qi "sparse"; then
+        info "super.img (sparse) -> raw"
+        simg2img "$UNPACKED/super.img" "$raw" && [ -s "$raw" ] || { rm -f "$raw"; die "simg2img failed"; }
+        cleanup_raw=1
+    else
+        info "super.img already raw, skipping simg2img"
+        raw="$UNPACKED/super.img"
+    fi
 
     info "lpunpacking..."
-    lpunpack "$raw" "$EXTRACTED" || { rm -f "$raw"; die "lpunpack failed"; }
-    rm -f "$raw"
+    lpunpack "$raw" "$EXTRACTED" || { [ "$cleanup_raw" -eq 1 ] && rm -f "$raw"; die "lpunpack failed"; }
+    [ "$cleanup_raw" -eq 1 ] && rm -f "$raw"
 
     local img
     rm -f "$EXTRACTED"/*_b.img

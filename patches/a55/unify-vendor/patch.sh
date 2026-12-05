@@ -17,8 +17,8 @@ B_SRC="$PATCH_DIR/A556B"
 E_SRC="$PATCH_DIR/A556E"
 
 # B follows the target firmware being built; E is the donor variant baked in.
-B_MODEL="${MODEL:-SM-A556B}"
-B_BOOTLOADER="${VERSION%%/*}"
+B_MODEL="SM-A556B"
+B_BOOTLOADER="A556BXXSABYI1"
 E_MODEL="SM-A556E"
 E_BOOTLOADER="A556EXXSABYI4"
 

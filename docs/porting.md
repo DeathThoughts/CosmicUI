@@ -31,7 +31,10 @@ Steps:
 It only downloads/unpacks a firmware if it isn't already in
 workspace/firmwares/, so re-running after a patch tweak is fast. Rebuilt
 partition images land in workspace/output/super/, loose images in
-workspace/output/.
+workspace/output/ — always from the target firmware, never the donor. Keep
+the target's boot/vendor_boot/init_boot/dtbo and the rebuilt partitions on
+the same firmware version; a boot chain from another version has a different
+kernel, reserved-memory layout, and TEE/trustlet set.
 
 Test the result on the phone. When something breaks, fix it in a patch, not a
 one-off hack (see patching.md), so your fixes stay reusable and reproducible.
