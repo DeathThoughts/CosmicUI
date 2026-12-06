@@ -20,7 +20,8 @@ SYSTEM_BLOAT=(
 )
 
 PRODUCT_BLOAT=(
-
+    app/Chrome
+    app/TrichromeLibrary
 )
 
 

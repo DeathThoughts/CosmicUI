@@ -2,4 +2,4 @@
 MODEL="SM-S711B"
 REGION="EUX"
 VERSION=""
-PATCHES=("vendor-replacement" "a55/unify-vendor" "selinux-mappings" "vbmeta-patch" "vintf" "vndk" "camera-fix" "product-overlays" "hermesd-copy")
+PATCHES=("vendor-replacement" "a55/unify-vendor" "selinux-mappings" "vbmeta-patch" "32bit-to-64bit" "a55/camera-lib-fix" "adblock-hosts" "debloat" "rom-branding" "vintf" "vndk" "camera-fix" "product-overlays" )
