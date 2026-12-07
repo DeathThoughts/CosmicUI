@@ -1,12 +1,11 @@
 # Building CosmicUI with GitHub Actions
 
-This workflow runs the existing build.sh pipeline, not a replacement for it.
+1. Merge the workflow into main and enable Actions in repository settings if needed.
+2. Open Actions > Build CosmicUI > Run workflow, choose a55/s23fe, and leave preflight_only unchecked.
+3. Download CosmicUI-a55-s23fe from the successful run's Artifacts section. Verify SHA256SUMS and read build-info.txt before testing.
 
-1. On a dedicated, isolated Linux x86_64 build machine, install the dependencies in [porting.md](porting.md). In particular, use EROFS tools that support the extraction flags in scripts/firmware.sh, and a working samloader and lpunpack. The runner user needs noninteractive sudo because the existing build scripts restore filesystem attributes.
-2. In repository Settings > Actions > Runners, register the machine with the custom label cosmicui-builder. Allow at least 100 GiB free in the workspace as an initial estimate; larger firmware may need more.
-3. Enable Actions in repository settings if disabled. After merging the workflow to main, open Actions > Build CosmicUI > Run workflow, choose a55/s23fe, and run it on main.
-4. On success, download CosmicUI-a55-s23fe from the run's Artifacts section. Check SHA256SUMS and build-info.txt before testing. Output images are not a signed OTA or an automatic release.
+The workflow uses GitHub's ubuntu-24.04 hosted runner, with no separate server or manually installed tools. It installs pinned samloader, lpunpack and EROFS tools, validates SELinux label round-tripping, then invokes the existing build.sh pipeline. The optional preflight_only checkbox tests the toolchain without downloading firmware. A push to the CI development branch only runs preflight.
 
-The workflow intentionally does not run for pull requests or arbitrary branches. Do not use a personal workstation or a runner containing credentials: the repository is public and the build uses sudo. Restrict runner access to trusted maintainers and use an isolated machine or disposable VM. Standard GitHub-hosted runners have insufficient guaranteed storage for this unmodified pipeline; a suitably provisioned runner is required.
+CI low-disk mode deletes consumed firmware archives, raw images and original rootfs trees after patching. Local builds keep their normal reusable workspace. Do not enable COSMICUI_CI_LOW_DISK on a workspace you intend to reuse. The workflow checks for 40 GiB available after cleanup; actual peak usage depends on the firmware, and standard GitHub runners only guarantee 14 GB free before cleanup. A full build may still need a larger runner or a separate prepared-image pipeline. Samsung FUS availability for the pinned target is not guaranteed; no automatic fallback to a different target version is allowed.
 
-Full device boot and feature validation remain manual. The workflow checks the rebuilt EROFS partitions and records hashes, not hardware compatibility.
+Artifacts are partition images, not a signed OTA. Successful CI is not evidence of a bootable ROM. The full firmware build and device tests are still required.
