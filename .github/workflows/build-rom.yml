@@ -8,40 +8,100 @@ on:
         type: choice
         options:
           - a55/s23fe
+      preflight_only:
+        description: Check tools and storage without downloading firmware
+        type: boolean
+        default: false
+  push:
+    branches: [ci/manual-rom-build]
+    paths: [.github/workflows/build-rom.yml]
 
 permissions:
   contents: read
 
 concurrency:
-  group: cosmicui-rom-build
+  group: cosmicui-rom-build-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   build:
-    # Never run fork PR code on a persistent runner.
-    if: github.ref == 'refs/heads/main'
-    runs-on: [self-hosted, linux, x64, cosmicui-builder]
-    timeout-minutes: 360
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      COSMICUI_CI_LOW_DISK: '1'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          clean: true
-      - name: Verify build environment
+      - name: Free disk space
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h .
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/.ghcup
+          sudo apt-get clean
+          df -h .
+      - name: Install pinned build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends curl lz4 unzip attr xxd android-sdk-libsparse-utils liblz4-1 liblzma5 libdeflate0 libselinux1 libuuid1 libzstd1
+          sudo apt-get clean
+          cd "$RUNNER_TEMP"
+          curl -fLsS --retry 4 https://deb.debian.org/debian/pool/main/e/erofs-utils/erofs-utils_1.8.6-1_amd64.deb -o erofs.deb
+          echo '81042b8c0c3eb63699aa7d0763dceedc675a747d9f5cfebf914b4160233f411e  erofs.deb' | sha256sum -c
+          dpkg-deb -x erofs.deb erofs
+          sudo install -m 755 erofs/usr/bin/{fsck,mkfs,dump}.erofs /usr/local/bin/
+          curl -fLsS --retry 4 https://github.com/topjohnwu/samloader-rs/releases/download/2.2.0/samloader-v2.2.0-linux-x86_64.zip -o samloader.zip
+          echo 'f6029dcce75b8a66acc1975529085c53903f7cdb35505e0ac0a973f2652480ff  samloader.zip' | sha256sum -c
+          unzip -q samloader.zip -d samloader-bin
+          sam=$(find samloader-bin -type f -name samloader -print -quit)
+          test -n "$sam"
+          sudo install -m 755 "$sam" /usr/local/bin/samloader
+          # Pin both the source tree and the Git blob identity of the AOSP host tool.
+          curl -fLsS --retry 4 https://raw.githubusercontent.com/ramabondanp/android_tools/eb3adefe1aca161982c05bc8aa930d0d1c968a18/bin/lpunpack -o lpunpack
+          test "$(git hash-object lpunpack)" = c4b238123a41605363012ce8424c0bdbddd8e4c6
+          sudo install -m 755 lpunpack /usr/local/bin/lpunpack
+          rm -rf erofs.deb erofs samloader.zip samloader-bin lpunpack
+      - name: Verify toolchain and filesystem
         shell: bash
         run: |
           set -euo pipefail
           for tool in samloader curl lz4 unzip tar simg2img lpunpack fsck.erofs mkfs.erofs getfattr setfattr find awk tac sed sudo xxd file sha256sum; do
             command -v "$tool" >/dev/null || { echo "::error::Missing $tool"; exit 1; }
           done
-          sudo -n true
+          samloader --version
+          samloader download --help
+          sudo mkfs.erofs -V
+          fsck.erofs --help > "$RUNNER_TEMP/fsck-help.txt" 2>&1 || true
+          for flag in --extract --xattrs --force --overwrite --preserve; do
+            grep -Fq -- "$flag" "$RUNNER_TEMP/fsck-help.txt" || { echo "::error::fsck.erofs lacks $flag"; exit 1; }
+          done
+          # Verify Android labels survive extraction and rebuilding on this host.
+          testdir=$(mktemp -d)
+          mkdir "$testdir/src" "$testdir/out"
+          printf test > "$testdir/src/probe"
+          sudo setfattr -n security.selinux -v u:object_r:system_file:s0 "$testdir/src/probe"
+          sudo mkfs.erofs -z lz4hc,9 "$testdir/test.img" "$testdir/src"
+          sudo fsck.erofs --extract="$testdir/out" --xattrs --force --overwrite --preserve "$testdir/test.img"
+          sudo getfattr -n security.selinux --only-values "$testdir/out/probe" | grep -Fx u:object_r:system_file:s0
+          sudo rm -rf "$testdir"
+          bash -n build.sh
+          for s in scripts/*.sh; do bash -n "$s"; done
+          df -h .
+      - name: Check workspace capacity
+        if: github.event_name == 'workflow_dispatch' && !inputs.preflight_only
+        shell: bash
+        run: |
+          set -euo pipefail
           available=$(df -Pk . | awk 'NR==2 {print $4}')
-          # Conservative initial estimate; actual requirement depends on firmware.
-          if [ "$available" -lt 104857600 ]; then
-            echo "::error::Provide at least 100 GiB of free workspace before starting."
+          if [ "$available" -lt 41943040 ]; then
+            echo "::error::Less than 40 GiB free after cleanup. This build needs more disk; actual peak depends on both firmware sizes."
             exit 1
           fi
       - name: Build selected port
+        if: github.event_name == 'workflow_dispatch' && !inputs.preflight_only
         shell: bash
         env:
           PORT_SELECTION: ${{ inputs.port }}
@@ -52,6 +112,7 @@ jobs:
             *) echo "::error::Unsupported port"; exit 1 ;;
           esac
       - name: Verify and hash outputs
+        if: github.event_name == 'workflow_dispatch' && !inputs.preflight_only
         shell: bash
         run: |
           set -euo pipefail
@@ -64,9 +125,13 @@ jobs:
           test -s SHA256SUMS
           sha256sum -c SHA256SUMS
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && !inputs.preflight_only
         with:
           name: CosmicUI-a55-s23fe
           path: workspace/output/
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
+      - name: Report remaining space
+        if: always()
+        run: df -h .
