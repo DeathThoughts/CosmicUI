@@ -74,10 +74,10 @@ jobs:
           samloader --version
           samloader download --help
           sudo mkfs.erofs -V
-          fsck.erofs --help > "$RUNNER_TEMP/fsck-help.txt" 2>&1 || true
-          for flag in --extract --xattrs --force --overwrite --preserve; do
-            grep -Fq -- "$flag" "$RUNNER_TEMP/fsck-help.txt" || { echo "::error::fsck.erofs lacks $flag"; exit 1; }
-          done
+          fsck.erofs -V
+          # Help abbreviates --xattrs and --preserve as --[no-]xattrs
+          # and --[no-]preserve. Exercise the actual options below instead
+          # of treating their help text spelling as a capability check.
           # Verify Android labels survive extraction and rebuilding on this host.
           testdir=$(mktemp -d)
           mkdir "$testdir/src" "$testdir/out"
