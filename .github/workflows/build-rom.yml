@@ -1,0 +1,72 @@
+name: Build CosmicUI
+on:
+  workflow_dispatch:
+    inputs:
+      port:
+        description: Target and donor
+        required: true
+        type: choice
+        options:
+          - a55/s23fe
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cosmicui-rom-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Never run fork PR code on a persistent runner.
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, x64, cosmicui-builder]
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Verify build environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tool in samloader curl lz4 unzip tar simg2img lpunpack fsck.erofs mkfs.erofs getfattr setfattr find awk tac sed sudo xxd file sha256sum; do
+            command -v "$tool" >/dev/null || { echo "::error::Missing $tool"; exit 1; }
+          done
+          sudo -n true
+          available=$(df -Pk . | awk 'NR==2 {print $4}')
+          # Conservative initial estimate; actual requirement depends on firmware.
+          if [ "$available" -lt 104857600 ]; then
+            echo "::error::Provide at least 100 GiB of free workspace before starting."
+            exit 1
+          fi
+      - name: Build selected port
+        shell: bash
+        env:
+          PORT_SELECTION: ${{ inputs.port }}
+        run: |
+          set -euo pipefail
+          case "$PORT_SELECTION" in
+            a55/s23fe) bash ./build.sh a55 s23fe ;;
+            *) echo "::error::Unsupported port"; exit 1 ;;
+          esac
+      - name: Verify and hash outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd workspace/output
+          test -s build-info.txt
+          test -s super/system.img
+          for img in super/*.img; do sudo fsck.erofs "$img"; done
+          sudo find . -type f -name '*.img' -exec chmod a+r {} +
+          find . -type f -name '*.img' -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+          test -s SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CosmicUI-a55-s23fe
+          path: workspace/output/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
